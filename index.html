@@ -359,6 +359,19 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
   .hysec .ksh h2 small { display: block; margin-top: 2px; }
   .advb { padding: 8px; }
 }
+/* ---- tampilan ramah ---- */
+body { font-size: 16px; }
+.sbox input { font-size: 17px; }
+.hint { font-size: 14px; }
+.try button { border-style: solid; border-color: var(--line); background: var(--surface); font-size: 15px; padding: 9px 15px; }
+.mx { border: 2px solid var(--accent); background: var(--surface); border-radius: 14px; padding: 16px; margin: 12px 0 18px; }
+.mx h2 { margin: 2px 0 0; font-size: 22px; } .mx p { margin: 4px 0 10px; }
+.mxk, .mxf { font-size: 13px; color: var(--muted); } .mxh { font-weight: 800; color: var(--accent); margin-top: 8px; }
+.mxa { border-top: 1px solid var(--line); padding: 12px 0; line-height: 1.7; } .mxa .ar { font-size: 23px; line-height: 2.1; margin-bottom: 6px; overflow-wrap: anywhere; }
+.mxr { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.mxf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 10px; }
+.mfilt { display: inline-flex; }
+#filters:not(.mopen) .fsec { display: none; }
 </style>
 
 <header class="top">
@@ -381,11 +394,11 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
   <section id="paneCari">
     <form class="sbox" id="fCari" autocomplete="off">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" type="search" placeholder="Cari kata, kalimat, ayat, hadits, teks Arab… contoh: tawakkal" aria-label="Kata pencarian" enterkeyhint="search">
+      <input id="q" type="search" placeholder="Tulis maksudnya… contoh: gampang marah" aria-label="Kata pencarian" enterkeyhint="search">
       <button type="button" class="clear" id="qClear" aria-label="Kosongkan" hidden>×</button>
       <button class="btn primary" type="submit">Cari</button>
     </form>
-    <p class="hint">Satu kolom untuk Al-Qur'an, tafsir, kitab hadis, arsip CHM dan semua brosur PDF. Bisa sebagian kata, <code>"frasa persis"</code>, <code>Al-Baqarah 153</code>, <code>QS 2:153</code>, <code>Bukhari 52</code>, teks Arab dengan/tanpa harakat, ayat dalam huruf Latin (<code>bismillahirrahmanirrahim</code>), <code>HR. Muslim</code>, atau <code>-kata</code> untuk mengecualikan.</p>
+    <p class="hint">Tulis dengan bahasa sehari-hari, atau ketik nomor ayat/hadis dan teks Arab.</p>
     <div class="filters" id="filters">
       <div class="fgroup" role="group" aria-label="Sumber"><span>Sumber</span>
         <button class="chip" data-src="all" aria-pressed="true">Semua</button>
@@ -1068,6 +1081,7 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
 <script src="data/lib/semantik.js"></script>
 <script src="data/lib/hybrid.js"></script>
 <script src="data/lib/gemini.js"></script>
+<script src="data/lib/maksud.js"></script>
 <script>
 (function () {
   'use strict';
@@ -1624,6 +1638,11 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
     return `<button class="snip${ar ? ' ar' : ''}" data-act="open" data-id="${esc(d.id)}" data-bi="${L.bi}"><span class="loc">${esc(locLabel(d, L.bi))}</span><span class="txt"${ar ? ' dir="rtl" lang="ar"' : ''}>${w.a > 0 ? '… ' : ''}${hl(text, ranges, w.a, w.b)}${w.b < text.length ? ' …' : ''}</span></button>`;
   }
   function runSearch(soft) {
+    // pahami maksud: kalimat sehari-hari dicari dengan kata temanya; kalimat asli tetap ditampilkan
+    if (window.PRMX && !(S.mx && S.q === S.mx.t.cari)) {
+      const t = S.noMx !== S.q.trim() ? PRMX.detect(S.q) : null;
+      S.mx = t ? { asli: S.q.trim(), t } : null; if (t) S.q = t.cari;
+    }
     const q = S.q.trim();
     if (q.length < 2) { S.last = null; renderMain(); return; }
     S.browse = null; S.kb = null;
@@ -1655,12 +1674,28 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
     const { pq } = S.last;
     if (S.last.empty) { out.innerHTML = `<div class="empty">${esc(S.last.empty)}</div>`; return; }
     const mode = srcMode();
-    let h = '';
+    let h = mxHTML();
     if (mode === 'all') h += kSummaryHTML();
     if (mode === 'brosur') h += hyNoteHTML();
     if (mode !== 'brosur') h += kitabHTML(mode, pq);
     if (mode !== 'kitab') h += (mode === 'all' ? '<div class="ksh brhead"><h2>Brosur & dokumen <small>Arsip CHM + PDF</small></h2></div>' : '') + brosurHTML();
     out.innerHTML = h;
+  }
+  function mxHTML() {
+    const m = S.mx; if (!m) return '';
+    let h = `<section class="mx"><div class="mxk">Maksud yang dipahami dari “${esc(m.asli)}”</div><h2>${esc(m.t.judul)}</h2><p>${esc(m.t.arti)}</p>`;
+    if (S.src === 'all' || S.src === 'k:quran') {
+      const M = KST.meta;
+      const ids = M ? m.t.ayat.map(x => { const [su, a] = x.split(':').map(Number); return M.quranStart + M.surahOff[su - 1] + a - 1; }) : [];
+      const miss = ids.filter(i => !KST.recs.has(i));
+      if (!M || miss.length) {
+        h += '<div class="crumb">Memuat ayat kunci…</div>';
+        if (!m.loading) { m.loading = true; kitabInit().then(() => kEnsure(m.t.ayat.map(x => { const [su, a] = x.split(':').map(Number); return KST.meta.quranStart + KST.meta.surahOff[su - 1] + a - 1; }))).then(() => { if (S.mx === m) renderMain(); }).catch(() => { }); }
+      } else {
+        h += '<div class="mxh">Ayat kunci</div>' + ids.map(i => { const r = KST.recs.get(i); return `<div class="mxa">${r.arT ? `<div class="ar" dir="rtl" lang="ar">${esc(r.arT)}</div>` : ''}<div>${esc(String(r.tr || '').replace(/\[\d+\]/g, ''))}</div><div class="mxr"><b>QS. ${esc(surahName(r))} (${r.s}): ${r.a}</b><button class="btn ghost" data-act="kopen" data-i="${i}">Buka</button><button class="btn ghost" data-act="kcpq" data-i="${i}">Salin</button></div></div>`; }).join('');
+      }
+    }
+    return h + `<div class="mxf"><span>Pilihan awal untuk memudahkan, bukan fatwa. Periksa tafsir dan hasil lain di bawah.</span><button class="btn" data-act="nomx">Bukan ini, cari kata asli saya</button></div></section>`;
   }
   function brosurHTML() {
     const { pq, r, ms } = S.last;
@@ -1730,12 +1765,13 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
     const chm = LIB.docs.filter(d => d.src === 'CHM'); const pdfs = pdfDocs();
     const cy = chm.map(docYear).filter(Boolean); const cy0 = cy.length ? Math.min(...cy) : '', cy1 = cy.length ? Math.max(...cy) : '';
     const pd = pdfs.filter(d => d.date).map(d => d.date).sort();
-    let h = `<div class="stats">
+    let stats = `<div class="stats">
       <div class="stat"><b>${fmtN(LIB.docs.length + (KST.meta ? KST.meta.N : 0))}</b><span>brosur, ayat, tafsir & hadis dalam satu pencarian</span></div>
       <div class="stat"><b>${fmtN(LIB.chmTotal)}</b><span>arsip CHM ${cy0 ? cy0 + '–' + cy1 : ''}</span></div>
       <div class="stat"><b>${LIB.pdfState === 'loading' ? '…' : fmtN(pdfs.length)}</b><span>brosur PDF${pd.length ? ' ' + shortDate({ date: pd[0] }) + ' – ' + shortDate({ date: pd[pd.length - 1] }) : ''}</span></div>
       <div class="stat"><b>${LIB.refsReady ? fmtN(LIB.qTotal) : '…'}</b><span>rujukan ayat · ${LIB.refsReady ? fmtN(LIB.hTotal) : '…'} rujukan hadits</span></div>
     </div>`;
+    let h = '';
     if (CAP.local && SB.conf) {
       if (SB.state === 'offline') h += `<div class="note warn">Server brosur online tidak bisa dihubungi. Arsip CHM dan brosur bawaan tetap bisa dicari; brosur online memakai salinan terakhir di perangkat ini. Jika website lama tidak dibuka, proyek Supabase gratis bisa berhenti sementara dan perlu diaktifkan lagi dari dashboard Supabase.</div>`;
       else if (SB.preview) h += `<div class="note">Server online tersambung khusus di browser ini (uji coba). Masukkan <b>config.js</b> ke repository agar semua perangkat tersambung.</div>`;
@@ -1745,12 +1781,13 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
     }
     if (LIB.pdfState === 'none') h += `<div class="note">Brosur PDF tersimpan di database aplikasi dan hanya bisa dimuat saat halaman dibuka di Claude. Arsip CHM tetap bisa dicari.</div>`;
     if (LIB.pdfState === 'slow') h += `<div class="note warn">Database brosur PDF belum merespons. Hasil pencarian sementara hanya dari arsip CHM.</div>`;
-    h += `<div class="sec"><h2>Coba cari</h2><div class="try">${['tawakkal', 'keutamaan sabar', 'Al-Baqarah 183', '"laa haula walaa quwwata"', 'Bukhari 52', 'bismillahirrahmanirrahim', 'إنما الأعمال بالنيات', 'shalat tahajjud', 'لَا حَوْلَ'].map(t => `<button data-act="try" data-q="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`;
+    h += `<div class="sec"><h2>Tulis seperti bertanya biasa</h2><div class="try">${['orang suka ngomongin kejelekan orang', 'biar hati tenang gimana', 'gampang marah', 'males sholat', 'utang belum dibayar', 'anak melawan orang tua', 'rezeki lagi seret', 'suami istri sering ribut'].map(t => `<button data-act="try" data-q="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`;
+    h += `<div class="sec"><h2>Atau cari langsung</h2><div class="try">${['Al-Baqarah 183', 'Bukhari 52', 'tayamum', 'إنما الأعمال بالنيات'].map(t => `<button data-act="try" data-q="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`;
     h += `<div class="sec"><h2>Brosur PDF terbaru</h2>`;
     if (pdfs.length) h += `<div class="plist">${pdfs.slice(0, 6).map(d => `<div class="prow"><div><div class="t">${esc(d.title)}</div><div class="m">${esc(dateLabel(d))}${hijri(d) ? ' · ' + esc(hijri(d)) : ''}${d.no ? ' · No. ' + esc(d.no) : ''} · ${esc(d.file)}</div></div><button class="btn" data-act="open" data-id="${esc(d.id)}" data-bi="0">Baca</button>${pdfBtn(d, 1, 'ghost', 'PDF asli')}</div>`).join('')}</div>`;
     else h += `<div class="note">${LIB.pdfState === 'loading' ? 'Memuat daftar brosur PDF…' : 'Belum ada brosur PDF. ' + (CAP.assets ? 'Tambahkan lewat tombol “Brosur PDF” di kanan atas.' : '')}</div>`;
     h += `</div><div class="sec"><h2>Jelajahi per tahun</h2><div class="years">${yearButtons()}</div></div>`;
-    h += kHomeHTML();
+    h += kHomeHTML() + stats;
     out.innerHTML = h;
   }
   function yearButtons() {
@@ -1928,7 +1965,7 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
       docFilter: ss === 'all' || ss === 'kitab' ? d => (!S.y0 || docYear(d) >= S.y0 || !docYear(d)) && (!S.y1 || docYear(d) <= S.y1 || !docYear(d)) : filterFn(ss),
       withKitab: (ss === 'all' || ss === 'kitab') && !!(window.PRMK)
     };
-    (ctx.withKitab ? kitabInit() : Promise.resolve()).then(() => { if (ctx.withKitab && !KST.meta) ctx.withKitab = false; return SUP.run(q, ctx); }).then(pack => {
+    (ctx.withKitab ? kitabInit() : Promise.resolve()).then(() => { if (ctx.withKitab && !KST.meta) ctx.withKitab = false; const t = window.PRMX && PRMX.detect(q); return SUP.run(t ? t.cari : q, ctx); }).then(pack => {
       if (my !== supSeq) return;
       S.sup = { q, pack, pq: supPq(pack.analysis), copy: new Map(), chmLoading: !LIB.chmReady };
       renderSupport();
@@ -3086,11 +3123,11 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
   /* ---------------- events ---------------- */
   let searchT = null;
   $('#q').addEventListener('input', e => {
-    S.q = e.target.value; $('#qClear').hidden = !S.q;
-    clearTimeout(searchT); searchT = setTimeout(() => runSearch(), 260);
+    S.mx = null; S.noMx = null; S.q = e.target.value; $('#qClear').hidden = !S.q;
+    clearTimeout(searchT); searchT = setTimeout(() => runSearch(), 450);
   });
-  $('#fCari').addEventListener('submit', e => { e.preventDefault(); clearTimeout(searchT); S.q = $('#q').value; runSearch(); $('#q').blur(); });
-  $('#qClear').addEventListener('click', () => { $('#q').value = ''; S.q = ''; $('#qClear').hidden = true; S.last = null; renderMain(); $('#q').focus(); });
+  $('#fCari').addEventListener('submit', e => { e.preventDefault(); clearTimeout(searchT); S.mx = null; S.q = $('#q').value; runSearch(); $('#q').blur(); });
+  $('#qClear').addEventListener('click', () => { $('#q').value = ''; S.q = ''; S.mx = null; $('#qClear').hidden = true; S.last = null; renderMain(); $('#q').focus(); });
   $('#filters').addEventListener('click', e => {
     const b = e.target.closest('button.chip'); if (!b) return;
     if (b.dataset.src) { S.src = b.dataset.src; $$('#filters [data-src]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); $('#ksrc').value = ''; }
@@ -3199,7 +3236,8 @@ details.hylegend[open] div { margin-top: 4px; color: var(--muted); }
       case 'cploc': if (d) copy(CHM_FILE + ' › ' + d.bab + ' › ' + d.sub + ' (' + d.path + ')'); break;
       case 'rel': if (d) { closeDrawers(); setTab('cari'); $('#q').value = relatedQuery(d); S.q = $('#q').value; $('#qClear').hidden = false; runSearch(); window.scrollTo({ top: 0 }); } break;
       case 'search': closeDrawers(); setTab('cari'); $('#q').value = el.dataset.q; S.q = el.dataset.q; $('#qClear').hidden = false; runSearch(); window.scrollTo({ top: 0 }); break;
-      case 'try': $('#q').value = el.dataset.q; S.q = el.dataset.q; $('#qClear').hidden = false; runSearch(); break;
+      case 'nomx': if (S.mx) { S.noMx = S.mx.asli; S.q = S.mx.asli; S.mx = null; runSearch(); } break;
+      case 'try': S.noMx = null; $('#q').value = el.dataset.q; S.q = el.dataset.q; $('#qClear').hidden = false; runSearch(); break;
       case 'sumdoc': sumDoc(id, bi); break;
       case 'alllocs': {
         const x = S.last && S.last.r.results[+el.dataset.i]; if (!x) break;

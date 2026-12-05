@@ -463,6 +463,7 @@ window.PRM_KAMUS = {
   ]
  ],
  "entri": [
+  {"id":"menggunjing","kata":"menggunjing","tema":"akhlak","sinonim":["ghibah","gibah","gunjing","menggunjingkan","pergunjingan"],"terkait":[]},
   {
    "id": "tayamum",
    "kata": "tayamum",
