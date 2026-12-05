@@ -305,7 +305,7 @@ select.sel.kpick { max-width: 210px; }
 .mkwhy { font-size: 13px; color: var(--muted); background: var(--sunk); border-radius: 8px; padding: 8px 10px; margin: 8px 0; overflow-wrap: anywhere; } .mkwhy ul { margin: 4px 0 0; padding-left: 18px; } .mkwhy li { margin: 2px 0; } .mkwhy b { color: var(--ink); }
 .mkintro { font-size: 13px; line-height: 1.6; } details.mkpend { margin: 12px 0; } details.mkpend summary { cursor: pointer; font-weight: 700; color: var(--muted); padding: 6px 0; }
 @media print {
-  body.print-sup .top, body.print-sup .tabs, body.print-sup #paneCari, body.print-sup .sup-head, body.print-sup #fSup, body.print-sup .sup-row, body.print-sup .suptools, body.print-sup .actions, body.print-sup footer, body.print-sup .pickbox, body.print-sup .scrim, body.print-sup .drawer, body.print-sup .toast { display: none !important; }
+  body.print-sup .top, body.print-sup .tabs, body.print-sup #paneCari, body.print-sup .sup-head, body.print-sup #fSup, body.print-sup .sup-row, body.print-sup .suptools, body.print-sup .actions, body.print-sup footer, body.print-sup .pickbox, body.print-sup .scrim, body.print-sup .drawer, body.print-sup .toast, body.print-sup .ekspor { display: none !important; }
   body.print-sup { background: #FFFFFF; color: #000000; } body.print-sup .sup-card { border-color: #999999; } body.print-sup .sref { break-inside: avoid; border-color: #999999; } body.print-sup .sup-card h2 { break-after: avoid; }
 }
 @media (max-width: 720px) {
@@ -372,6 +372,15 @@ body { font-size: 16px; }
 .mxf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 10px; }
 .mfilt { display: inline-flex; }
 #filters:not(.mopen) .fsec { display: none; }
+.ekspor { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; background: var(--accent-soft); border-radius: 10px; padding: 10px; }
+.ekspor small { flex-basis: 100%; color: var(--muted); }
+#cetakBox { display: none; }
+@media print {
+  body.cetak-ekspor > * { display: none !important; }
+  body.cetak-ekspor > #cetakBox { display: block !important; color: #000; }
+  #cetakBox p { white-space: pre-wrap; } #cetakBox .car { font-size: 18pt; line-height: 2; text-align: right; }
+  #cetakBox h3 { break-after: avoid; } #cetakBox section { margin-bottom: 14pt; border-bottom: 1px solid #ccc; padding-bottom: 8pt; }
+}
 </style>
 
 <header class="top">
@@ -1082,6 +1091,7 @@ body { font-size: 16px; }
 <script src="data/lib/hybrid.js"></script>
 <script src="data/lib/gemini.js"></script>
 <script src="data/lib/maksud.js"></script>
+<script src="data/lib/ekspor.js"></script>
 <script>
 (function () {
   'use strict';
@@ -1639,7 +1649,7 @@ body { font-size: 16px; }
   }
   function runSearch(soft) {
     // pahami maksud: kalimat sehari-hari dicari dengan kata temanya; kalimat asli tetap ditampilkan
-    if (window.PRMX && !(S.mx && S.q === S.mx.t.cari)) {
+    if (window.PRMX && S.src !== 'k:quran' && !(S.mx && S.q === S.mx.t.cari)) {
       const t = S.noMx !== S.q.trim() ? PRMX.detect(S.q) : null;
       S.mx = t ? { asli: S.q.trim(), t } : null; if (t) S.q = t.cari;
     }
@@ -1782,7 +1792,7 @@ body { font-size: 16px; }
     if (LIB.pdfState === 'none') h += `<div class="note">Brosur PDF tersimpan di database aplikasi dan hanya bisa dimuat saat halaman dibuka di Claude. Arsip CHM tetap bisa dicari.</div>`;
     if (LIB.pdfState === 'slow') h += `<div class="note warn">Database brosur PDF belum merespons. Hasil pencarian sementara hanya dari arsip CHM.</div>`;
     h += `<div class="sec"><h2>Tulis seperti bertanya biasa</h2><div class="try">${['orang suka ngomongin kejelekan orang', 'biar hati tenang gimana', 'gampang marah', 'males sholat', 'utang belum dibayar', 'anak melawan orang tua', 'rezeki lagi seret', 'suami istri sering ribut'].map(t => `<button data-act="try" data-q="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`;
-    h += `<div class="sec"><h2>Atau cari langsung</h2><div class="try">${['Al-Baqarah 183', 'Bukhari 52', 'tayamum', 'إنما الأعمال بالنيات'].map(t => `<button data-act="try" data-q="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`;
+    h += `<div class="sec"><h2>Cari ayat dari bunyinya (huruf Latin)</h2><div class="crumb" style="margin-bottom:8px">Hafal bunyinya tapi lupa surat dan ayatnya? Ketik sebisanya, nanti muncul teks Arab dan artinya.</div><div class="try"><button data-act="lafaz">🔎 Mulai ketik bunyi ayat</button>${['innallaha maas sobirin', 'arrijalu qowwamuna alan nisa', 'wala taqrabu zina'].map(t => `<button data-act="lafaz" data-q="${esc(t)}">${esc(t)}</button>`).join('')}</div></div><div class="sec"><h2>Atau cari langsung</h2><div class="try">${['Al-Baqarah 183', 'Bukhari 52', 'tayamum', 'إنما الأعمال بالنيات'].map(t => `<button data-act="try" data-q="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>`;
     h += `<div class="sec"><h2>Brosur PDF terbaru</h2>`;
     if (pdfs.length) h += `<div class="plist">${pdfs.slice(0, 6).map(d => `<div class="prow"><div><div class="t">${esc(d.title)}</div><div class="m">${esc(dateLabel(d))}${hijri(d) ? ' · ' + esc(hijri(d)) : ''}${d.no ? ' · No. ' + esc(d.no) : ''} · ${esc(d.file)}</div></div><button class="btn" data-act="open" data-id="${esc(d.id)}" data-bi="0">Baca</button>${pdfBtn(d, 1, 'ghost', 'PDF asli')}</div>`).join('')}</div>`;
     else h += `<div class="note">${LIB.pdfState === 'loading' ? 'Memuat daftar brosur PDF…' : 'Belum ada brosur PDF. ' + (CAP.assets ? 'Tambahkan lewat tombol “Brosur PDF” di kanan atas.' : '')}</div>`;
@@ -2027,6 +2037,7 @@ body { font-size: 16px; }
     const kw = A.concepts.map(cn => `<span class="kwchip${cn.mod ? ' mod' : ''}" title="${esc('Dicari: ' + cn.main.slice(0, 12).join(', ') + (cn.related.length ? ' · terkait: ' + cn.related.join(', ') : '') + (cn.mod ? ' · kata pelengkap (bukan syarat referensi utama)' : ''))}">${esc(cn.label)}${cn.entry ? ' · kamus' : ''}</span>`).join('') + (A.qrefLabel ? `<span class="kwchip">${esc(A.qrefLabel)}</span>` : '');
     const syn = A.concepts.map(cn => { const alt = cn.main.filter(v => v !== cn.key).slice(0, 8); return `<div><b>${esc(cn.label)}</b>${cn.tema ? ' <span class="crumb">(' + esc(cn.tema) + ')</span>' : ''}: ${alt.length ? esc(alt.join(', ')) : '—'}${cn.related.length ? ` <span class="crumb">· terkait (pendukung): ${esc(cn.related.join(', '))}</span>` : ''}</div>`; }).join('');
     let h = `<div class="suptools"><button class="btn primary" data-act="supcopy2">Salin semua referensi</button><button class="btn" data-act="supsel">Salin bagian terpilih</button><button class="btn ghost" data-act="supall">Pilih / batal pilih semua</button><button class="btn" data-act="supprint">Cetak bahan kajian</button><button class="btn ghost" data-act="supback">Kembali ke pencarian</button></div>`;
+    h += `<div class="ekspor"><b>Unduh materi:</b><button class="btn primary" data-act="ekspor" data-f="pdf">PDF</button><button class="btn primary" data-act="ekspor" data-f="docx">Word</button><button class="btn primary" data-act="ekspor" data-f="pptx">PowerPoint</button><small>Centang “pilih” pada dalil yang mau dipakai. Tanpa centang: maksimal 5 dalil utama per bagian.</small></div>`;
     h += `<div class="sup-pack">`;
     // A. Identitas
     h += `<section class="sup-card" id="sa"><h2>A. Identitas materi</h2><dl class="sup-id"><dt>Tema kajian</dt><dd><b>${esc(K0.tema)}</b></dd><dt>Permintaan awal</dt><dd>${esc(X.q)}</dd><dt>Kata kunci</dt><dd>${kw}${A.removed.length ? '<div class="crumb">Kata pengantar yang diabaikan: ' + A.removed.map(w => `<span class="kwchip rm">${esc(w)}</span>`).join('') + '</div>' : ''}</dd><dt>Sinonim & variasi</dt><dd>${syn}</dd><dt>Tanggal pencarian</dt><dd>${esc(tgl)} · ${fmtN(K0.ms)} ms${S.ssrc !== 'all' ? ' · sumber: ' + esc(S.ssrc === 'kitab' ? "Al-Qur'an, hadis, tafsir & materi" : S.ssrc) : ''}</dd></dl></section>`;
@@ -2104,6 +2115,43 @@ body { font-size: 16px; }
       t += '\n' + title + '\n' + ks.map((k, i) => (pre.endsWith(':') ? (i + 1) + '. ' : '') + X.copy.get(k)).join('\n\n') + '\n';
     }
     copy(t);
+  }
+  // kumpulkan dalil untuk diunduh: yang dicentang, atau maksimal 5 utama per bagian
+  function supItems() {
+    const X = S.sup, K0 = X.pack; const dipilih = new Set($$('#sout input.pick').filter(x => x.checked).map(x => x.dataset.key));
+    const out = []; let ada = false;
+    const grup = [['q', "Al-Qur'an", K0.quran], ['h', 'Hadis', K0.hadis], ['t', 'Tafsir dan kitab', K0.tafsir], ['m', 'Materi pelatihan', K0.materi], ['c', 'Arsip brosur', K0.chm], ['p', 'Brosur PDF', K0.pdf]];
+    const utama = grup.some(g => g[2].some(x => x.level === 'utama'));
+    for (const [pre, bagian, list] of grup) {
+      let n = 0;
+      for (const x of list) {
+        const brosur = pre === 'c' || pre === 'p'; const key = pre + ':' + (brosur ? x.doc.id : x.i);
+        if (dipilih.size ? !dipilih.has(key) : ((utama && x.level !== 'utama') || n >= 5)) continue;
+        const level = x.level === 'utama' ? 'Utama' : 'Pendukung';
+        if (brosur) {
+          const d = x.doc, top = x.res.locs.slice(0, 3);
+          const teks = top.map(L => d.blocks && d.blocks[L.bi] ? d.blocks[L.bi][1] : '').filter(Boolean).join('\n'); if (!teks) continue;
+          out.push({ bagian, judul: d.title, arab: '', teks, sumber: refText(d, top[0] ? top[0].bi : null) + ' · ' + level });
+        } else {
+          const r = K0.recs.get(x.i); if (!r) continue;
+          let judul = r.src === 'quran' ? 'QS. ' + surahName(r) + ' (' + r.s + '): ' + r.a : kTitle(r) + (r.no ? ' No. ' + r.no : ''), arab = '', teks = '';
+          if (r.src === 'quran') { arab = r.arT || ''; teks = String(r.tr || '').replace(/\[\d+\]/g, ''); }
+          else if (r.src === 'qtema') teks = r.label + ': ' + (r.refs || []).map(q => 'QS ' + q[0] + ':' + q[1]).join(', ');
+          else if (r.blocks) { const bl = r.blocks.filter(b => kHas(b[1], X.pq)).slice(0, 3); teks = (bl.length ? bl : r.blocks.slice(0, 2)).map(b => b[1]).join('\n'); }
+          else { arab = r.ar || ''; teks = (r.tr || '') + (r.derajat ? '\n(Derajat tertulis di sumber: ' + r.derajat + ')' : ''); }
+          out.push({ bagian, judul, arab, teks, sumber: KB.ref(r) + ' · ' + level });
+        }
+        n++; ada = true;
+      }
+    }
+    if (dipilih.size) for (const k of dipilih) if (k.startsWith('hb:') || k === 'kerangka' || k === 'urutan') out.push({ bagian: 'Catatan pilihan', judul: k === 'kerangka' ? 'Kerangka pembahasan' : k === 'urutan' ? 'Urutan penyampaian' : 'Hadits yang dikutip di brosur', arab: '', teks: X.copy.get(k) || '', sumber: 'Pustaka Referensi MTA' });
+    return out;
+  }
+  async function supEkspor(f) {
+    if (!S.sup || !window.PRME) return;
+    const items = supItems(); if (!items.length) { toast('Tidak ada dalil untuk diunduh. Centang “pilih” pada yang diinginkan.'); return; }
+    const t = PRMX && PRMX.detect(S.sup.q); const judul = t ? t.judul : S.sup.q.charAt(0).toUpperCase() + S.sup.q.slice(1);
+    try { if (f !== 'pdf') toast('Menyiapkan file…'); await PRME[f](judul, items); } catch (e) { toast('Gagal membuat file: ' + e.message); }
   }
   function supPrint() {
     if (!S.sup) return;
@@ -3253,6 +3301,8 @@ body { font-size: 16px; }
       case 'supsel': supCopy(true); break;
       case 'supall': { const on = !$$('#sout input.pick').every(x => x.checked); $$('#sout input.pick').forEach(x => { x.checked = on; }); break; }
       case 'supprint': supPrint(); break;
+      case 'ekspor': supEkspor(el.dataset.f); break;
+      case 'lafaz': S.noMx = null; S.mx = null; setSrc('k:quran'); S.q = el.dataset.q || ''; $('#q').value = S.q; $('#q').placeholder = 'Ketik bunyi ayat, contoh: innallaha maas sobirin'; $('#qClear').hidden = !S.q; if (S.q) runSearch(); else { S.last = null; renderMain(); $('#q').focus(); } break;
       case 'supback': supBack(); break;
       case 'kamus': openKamus(); break;
       case 'kmsave': kamusSave(); break;

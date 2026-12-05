@@ -30,6 +30,9 @@
     T('Sedekah dan sifat kikir', 'Anjuran berinfak dan celaan terhadap kikir.', 'sedekah', '2:261 47:38', 'sedekah|sodaqoh|shadaqah|infak|infaq|pelit|kikir|bakhil'),
     T('Syukur', 'Berterima kasih kepada Allah atas nikmat-Nya.', 'syukur', '14:7', 'syukur|bersyukur|kufur nikmat'),
     T('Ikhlas', 'Beramal hanya karena Allah.', 'ikhlas', '98:5', 'ikhlas|keikhlasan|lillahi'),
+    T('Larangan memukul wajah istri', 'Hak istri antara lain tidak dipukul wajahnya dan tidak dicaci. Bila membahas QS 4:34, baca bersama tafsirnya.', 'memukul wajah istri', '4:19', 'pukul|memukul|memukuli|dipukul|tampar|menampar|ditampar|aniaya|menganiaya|menyakiti|kekerasan+istri|isteri', 'kdrt'),
+    T('Ketaatan istri kepada suami', 'Kewajiban istri taat kepada suami dalam kebaikan, dengan hak yang seimbang.', 'istri taat suami', '4:34 2:228', 'taat|ketaatan|mentaati|menaati|patuh|nurut+istri|isteri+suami'),
+    T('Kewajiban suami kepada istri', 'Nafkah dan pergaulan yang baik.', 'kewajiban suami terhadap istri', '4:19 65:7', 'kewajiban|tanggungjawab|tanggung+suami+istri|isteri', 'nafkah+istri|isteri'),
     T('Keharmonisan suami istri', 'Pergaulan yang baik dan cara menyelesaikan perselisihan.', 'suami istri', '30:21 4:19 4:35', 'suami|istri|isteri|rumah tangga|rumahtangga+bertengkar|ribut|cekcok|harmonis|rukun|masalah|konflik'),
     T('Mendidik anak', 'Tanggung jawab orang tua membina keluarga.', 'mendidik anak', '66:6 31:13', 'didik|mendidik|pendidikan|parenting|nasihat|menasihati+anak', 'anak+nakal|bandel'),
     T('Silaturahmi', 'Menjaga dan tidak memutus hubungan keluarga.', 'silaturahmi', '4:1 47:22', 'silaturahmi|silaturahim', 'putus|memutus+saudara|keluarga|hubungan'),
@@ -50,7 +53,7 @@
   /* null bila bukan kalimat sehari-hari: rujukan nomor, teks Arab, "frasa persis", -kata tetap dicari apa adanya */
   function detect(q) {
     q = String(q || '').trim();
-    if (!q || q.length > 200 || /["؀-ۿ]|\d|(^|\s)-\w|\bhr\b/i.test(q)) return null;
+    if (!q || q.length > 200 || /^(wa|wal\w*|inna\w*|qul|alhamdu\w*|bismi\w*|ya ayyuha|ar ?rij\w*|fabi\w*)\b/i.test(q) || /["؀-ۿ]|\d|(^|\s)-\w|\bhr\b/i.test(q)) return null;
     const w = norm(q); if (!w.length) return null;
     const set = new Set(w.concat(w.map(strip))); const text = ' ' + w.join(' ') + ' ';
     const has = alt => alt.includes(' ') ? text.includes(' ' + alt + ' ') : set.has(alt);
