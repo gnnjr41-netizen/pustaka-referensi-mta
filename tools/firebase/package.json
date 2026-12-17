@@ -1,0 +1,9 @@
+{
+  "name": "pustaka-firebase-bundle",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Membangun data/lib/firebase-store.js (penghubung Firebase Auth + Firestore) dari src/store.js",
+  "scripts": { "build": "esbuild src/store.js --bundle --minify --format=iife --global-name=PRM_FB --target=es2019 --outfile=../../data/lib/firebase-store.js" },
+  "dependencies": { "firebase": "^11.10.0" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

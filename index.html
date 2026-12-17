@@ -1352,26 +1352,33 @@ body { font-size: 16px; }
     setStatus(); scheduleRefresh(); renderPdfList();
   }
 
-  /* ---------------- server online (Supabase): sumber utama brosur PDF tambahan ---------------- */
+  /* ---------------- server online (Firebase): sumber utama brosur PDF tambahan ---------------- */
   const SB = { conf: null, c: null, state: 'off', user: null, admin: false, adminFor: null, lastSync: 0, syncing: false, preview: false, err: null, logs: null, stats: null, localOnly: [], timer: null };
-  const FREE = { pdf: 1024 * 1024 * 1024, db: 500 * 1024 * 1024 };
+  const FREE = { pdf: 1024 * 1024 * 1024, db: 1024 * 1024 * 1024 };
   function sbConf() {
     const C = window.PRM_CONFIG || {};
-    let url = String(C.supabaseUrl || '').trim(), key = String(C.supabaseKey || '').trim();
+    let fb = C.firebase && C.firebase.apiKey && C.firebase.projectId ? C.firebase : null;
     SB.preview = false;
-    if (!url || !key) { try { const o = JSON.parse(localStorage.getItem('prm-supabase') || 'null'); if (o && o.url && o.key) { url = o.url; key = o.key; SB.preview = true; } } catch (e) { } }
-    if (!url || !key) return null;
-    return { url: url.replace(/\/+$/, ''), key, bucket: C.bucket || 'brosur-pdf' };
+    if (!fb) { try { const o = JSON.parse(localStorage.getItem('prm-firebase') || 'null'); if (o && o.apiKey && o.projectId) { fb = o; SB.preview = true; } } catch (e) { } }
+    if (!fb) return null;
+    return { url: 'https://' + fb.projectId + '.firebaseapp.com', fb, bucket: null };
   }
-  function keyProblem(key) {
-    if (/^sb_secret_/i.test(key)) return 'Ini kunci RAHASIA (secret). Jangan dipakai di website. Gunakan kunci publik: "anon public" atau "publishable".';
-    const parts = key.split('.');
-    if (parts.length === 3) { try { const p = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))); if (p.role === 'service_role') return 'Ini kunci service_role (rahasia). Jangan dipakai di website. Gunakan kunci "anon public".'; } catch (e) { } }
-    else if (!/^sb_publishable_/i.test(key)) return 'Format kunci tidak dikenali. Salin kunci "anon public" atau "publishable" dari Supabase.';
+  function parseFbConfig(text) {
+    let t = String(text || '').trim(); if (!t) return null;
+    const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b <= a) return null;
+    t = t.slice(a, b + 1);
+    try { return JSON.parse(t); } catch (e) { }
+    try { return JSON.parse(t.replace(/'/g, '"').replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":').replace(/,\s*([}\]])/g, '$1')); } catch (e) { return null; }
+  }
+  function fbConfigProblem(c) {
+    if (!c || typeof c !== 'object') return 'Isi firebaseConfig tidak terbaca. Salin seluruh blok { … } dari Firebase Console.';
+    for (const k of ['apiKey', 'projectId', 'appId']) if (!c[k]) return 'firebaseConfig belum lengkap: bagian "' + k + '" tidak ada.';
+    if (!/^AIza[\w-]{30,}$/.test(String(c.apiKey))) return 'Format apiKey tidak dikenali. Salin apiKey dari Project settings → Your apps → Web app.';
     return null;
   }
-  async function sbLib() { if (!window.supabase || !window.supabase.createClient) await loadScript('data/lib/supabase.js'); return window.supabase; }
-  function sbPublicUrl(path, dl) { return SB.conf.url + '/storage/v1/object/public/' + SB.conf.bucket + '/' + path.split('/').map(encodeURIComponent).join('/') + (dl ? '?download=' + encodeURIComponent(dl) : ''); }
+  async function sbLib() { if (!window.PRM_FB) await loadScript('data/lib/firebase-store.js'); return window.PRM_FB; }
+  // File PDF brosur online disimpan di GitHub (folder data/pdf), bukan di Firebase.
+  function sbPublicUrl(path) { return 'data/pdf/' + path.split('/').map(encodeURIComponent).join('/'); }
   function sbDoc(row, pages) {
     const blocks = [];
     for (const p of pages.slice().sort((a, b) => a.halaman - b.halaman)) for (const b of (p.blocks || [])) blocks.push(b);
@@ -1386,17 +1393,16 @@ body { font-size: 16px; }
   }
   function sbErrText(e) {
     const m = String((e && (e.message || e.error_description || e.error)) || e || '');
-    if (/row-level security|permission denied|not authorized|unauthorized|403/i.test(m)) return 'Akun ini tidak punya izin admin, atau sesi login sudah habis. Masuk lagi sebagai admin.';
-    if (/jwt|token.*expired|invalid claim/i.test(m)) return 'Sesi login habis. Masuk lagi sebagai admin.';
-    if (/failed to fetch|networkerror|network request failed|load failed|timeout/i.test(m)) return 'Koneksi internet terputus atau server tidak bisa dihubungi. Periksa internet lalu coba lagi.';
-    if (/payload too large|maximum allowed size|exceeded the maximum/i.test(m)) return 'File terlalu besar. Batas satu file 20 MB.';
-    if (/mime|content type/i.test(m)) return 'Hanya file PDF yang diterima.';
-    if (/duplicate key|already exists|23505/i.test(m)) return 'Brosur ini sudah ada di server.';
-    if (/relation .* does not exist|schema cache|could not find the table/i.test(m)) return 'Tabel di Supabase belum dibuat. Jalankan file supabase/setup.sql di SQL Editor.';
-    if (/bucket not found/i.test(m)) return 'Tempat file (bucket brosur-pdf) belum dibuat. Jalankan file supabase/setup.sql di SQL Editor.';
-    if (/invalid login credentials/i.test(m)) return 'Email atau password salah.';
-    if (/email not confirmed/i.test(m)) return 'Email akun ini belum dikonfirmasi. Konfirmasi dulu di Supabase (Authentication → Users).';
-    if (/quota|storage limit|exceed/i.test(m)) return 'Kapasitas penyimpanan gratis penuh. Hapus brosur yang tidak dipakai.';
+    const c = String((e && e.code) || '');
+    if (/auth\/(invalid-credential|wrong-password|user-not-found|invalid-email)/i.test(c + m)) return 'Email atau password salah.';
+    if (/auth\/too-many-requests/i.test(c + m)) return 'Terlalu banyak percobaan masuk. Tunggu beberapa menit lalu coba lagi.';
+    if (/auth\/(network-request-failed)|unavailable|failed to fetch|networkerror|network request failed|load failed|timeout|deadline/i.test(c + m)) return 'Koneksi internet terputus atau server tidak bisa dihubungi. Periksa internet lalu coba lagi.';
+    if (/permission-denied|insufficient permissions|missing or insufficient|unauthenticated|not authorized|unauthorized|403/i.test(c + m)) return 'Akun ini tidak punya izin admin, atau sesi login sudah habis. Masuk lagi sebagai admin.';
+    if (/prm\/too-large/i.test(c)) return m;
+    if (/prm\/duplicate|already-exists|duplicate key|already exists/i.test(c + m)) return 'Brosur ini sudah ada di server.';
+    if (/resource-exhausted|quota/i.test(c + m)) return 'Kuota harian Firebase gratis sudah habis. Coba lagi besok (kuota diperbarui setiap hari).';
+    if (/failed-precondition|not-found|database.*(not|does)/i.test(c + m) && /firestore|database|index/i.test(m)) return 'Database Firestore belum dibuat atau belum siap. Buat database Firestore di Firebase Console lalu pasang aturan dari folder firebase/.';
+    if (/file terlalu besar/i.test(m)) return m;
     return 'Terjadi kesalahan: ' + m.slice(0, 160);
   }
   async function initServer(conf) {
@@ -1405,7 +1411,7 @@ body { font-size: 16px; }
       try { for (const r of await LS.srvAll()) if (r && r.row) addDoc(sbDoc(r.row, r.pages || [])); } catch (e) { }
       try { SB.localOnly = (await LS.all()).filter(r => r && r.blob); } catch (e) { SB.localOnly = []; }
     }
-    try { const lib = await sbLib(); SB.c = lib.createClient(conf.url, conf.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'prm-auth' } }); }
+    try { const lib = await sbLib(); SB.c = lib.create(conf.fb); }
     catch (e) { SB.state = 'offline'; SB.err = e; return; }
     try {
       const { data } = await SB.c.auth.getSession();
@@ -1423,7 +1429,7 @@ body { font-size: 16px; }
     SB.user = u || null;
     if (!u) { SB.admin = false; SB.adminFor = null; }
     else if (SB.adminFor !== u.id) {
-      try { const { data, error } = await SB.c.from('admins').select('user_id').eq('user_id', u.id).maybeSingle(); SB.admin = !error && !!data; } catch (e) { SB.admin = false; }
+      try { SB.admin = await SB.c.isAdmin(u.id); } catch (e) { SB.admin = false; }
       SB.adminFor = u.id;
       if (SB.admin && !$('#manage').hidden) sbLoadAdminInfo();
     }
@@ -1433,14 +1439,14 @@ body { font-size: 16px; }
     if (!SB.c || SB.syncing) return;
     SB.syncing = true;
     try {
-      const list = await sbAll(() => SB.c.from('brosur').select('id,diubah').order('id'), 1000);
+      const list = await SB.c.listMeta();
       const seen = new Map(list.map(r => [r.id, r.diubah]));
       for (const d of LIB.docs.filter(x => x.remote)) if (!seen.has(d.id)) { removeDoc(d.id); if (LS.db) LS.srvDel(d.id).catch(() => { }); }
       const need = list.filter(r => { const d = LIB.byId.get(r.id); return !d || !d.remote || d.diubah !== r.diubah; }).map(r => r.id);
       for (let i = 0; i < need.length; i += 40) {
         const ids = need.slice(i, i + 40);
-        const rows = await sbAll(() => SB.c.from('brosur').select('*').in('id', ids).order('id'), 1000);
-        const pages = await sbAll(() => SB.c.from('brosur_halaman').select('doc_id,halaman,blocks').in('doc_id', ids).order('doc_id').order('halaman'), 1000);
+        const { rows, pages } = await SB.c.fetchBrosur(ids);
+        
         for (const row of rows) {
           const pg = pages.filter(p => p.doc_id === row.id);
           addDoc(sbDoc(row, pg));
@@ -1457,11 +1463,12 @@ body { font-size: 16px; }
   }
   async function sbLoadAdminInfo() {
     if (!SB.c || !SB.admin) return;
-    try { const { data } = await SB.c.from('upload_log').select('*').order('dibuat', { ascending: false }).limit(30); SB.logs = data || []; } catch (e) { SB.logs = null; }
-    try { const { data, error } = await SB.c.rpc('pustaka_stats'); SB.stats = error ? null : data; } catch (e) { SB.stats = null; }
+    try { SB.logs = await SB.c.getLogs(30); } catch (e) { SB.logs = null; }
+    const rem = pdfDocs().filter(d => d.remote);
+    SB.stats = { docs: rem.length, pages: rem.reduce((n, d) => n + (d.pages || 0), 0), pdf_bytes: rem.reduce((n, d) => n + (d.size || 0), 0), db_bytes: Math.round(rem.reduce((n, d) => n + (d.blocks || []).reduce((m, b) => m + (b[1] || '').length, 0), 0) * 1.15) };
     renderManage();
   }
-  async function sbLog(entry) { try { await SB.c.from('upload_log').insert(Object.assign({ oleh: SB.user && SB.user.email }, entry)); } catch (e) { } }
+  async function sbLog(entry) { try { await SB.c.addLog(Object.assign({ oleh: SB.user && SB.user.email }, entry)); } catch (e) { } }
   async function sha256(file) {
     try { const h = await crypto.subtle.digest('SHA-256', await file.arrayBuffer()); return Array.from(new Uint8Array(h)).map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { return null; }
   }
@@ -1472,7 +1479,7 @@ body { font-size: 16px; }
     q.id = makeId(q.meta, q.file.name);
     try {
       if (q.hash) {
-        const { data } = await SB.c.from('brosur').select('id,judul,dibuat').eq('sha256', q.hash).maybeSingle();
+        const data = await SB.c.findBySha(q.hash);
         if (data) { q.state = 'dup'; q.msg = 'File yang sama persis sudah ada di server: “' + data.judul + '”. Tidak diunggah lagi.'; renderQueue(); return; }
       }
     } catch (e) { }
@@ -1493,20 +1500,15 @@ body { font-size: 16px; }
     try {
       if (!q.stored) {
         q.state = 'uploading'; renderQueue();
-        const path = (q.meta.date ? q.meta.date.slice(0, 4) : 'tanpa-tanggal') + '/' + id + '-' + (q.hash ? q.hash.slice(0, 8) : Date.now().toString(36)) + '.pdf';
-        const body = q.file.type === 'application/pdf' ? q.file : new File([q.file], q.file.name, { type: 'application/pdf' });
-        const { error } = await SB.c.storage.from(SB.conf.bucket).upload(path, body, { contentType: 'application/pdf', upsert: false, cacheControl: '31536000' });
-        if (error && !/exists|duplicate/i.test(error.message || '')) throw error;
-        q.stored = path;
+        q.stored = (q.meta.date ? q.meta.date.slice(0, 4) : 'tanpa-tanggal') + '/' + id + '-' + (q.hash ? q.hash.slice(0, 8) : Date.now().toString(36)) + '.pdf';
       }
       q.state = 'indexing'; renderQueue();
       const row = { id, nama_file: q.file.name, judul: q.meta.title, tanggal: q.meta.date || null, keterangan_tanggal: q.meta.ahad || null, nomor: q.meta.no || null, jumlah_halaman: q.pages, ukuran: q.file.size, sha256: q.hash, storage_path: q.stored, status: 'aktif', diunggah_oleh: SB.user && SB.user.email };
-      if (!q.rowDone) { const { error } = await SB.c.from('brosur').insert(row); if (error) throw error; q.rowDone = true; }
       const byPage = new Map(); for (const b of q.blocks) { const p = b[2] || 1; if (!byPage.has(p)) byPage.set(p, []); byPage.get(p).push(b); }
       const pages = []; for (let p = 1; p <= q.pages; p++) { const bl = byPage.get(p) || []; pages.push({ doc_id: id, halaman: p, blocks: bl, teks: bl.map(b => b[1]).join('\n') }); }
-      const { error: e2 } = await SB.c.from('brosur_halaman').upsert(pages); if (e2) throw e2;
+      if (!q.rowDone) { q.fresh = await SB.c.putBrosur(row, pages); q.rowDone = true; }
       await sbLog({ doc_id: id, nama_file: q.file.name, aksi: 'unggah', status: 'berhasil' });
-      let fresh = null; try { const r = await SB.c.from('brosur').select('*').eq('id', id).maybeSingle(); fresh = r.data; } catch (e) { }
+      const fresh = q.fresh || null; q.needsFile = 'data/pdf/' + q.stored;
       const full = fresh || Object.assign({ dibuat: new Date().toISOString(), diubah: null }, row);
       addDoc(sbDoc(full, pages)); if (LS.db) LS.srvPut({ id, row: full, pages }).catch(() => { });
       if (q.fromLocal && LS.db) { try { await LS.del(q.fromLocal); SB.localOnly = SB.localOnly.filter(r => r.id !== q.fromLocal); } catch (e) { } }
@@ -1518,19 +1520,16 @@ body { font-size: 16px; }
     }
   }
   async function serverCancel(q) {
-    if (q.stored && !q.rowDone && SB.c) { try { await SB.c.storage.from(SB.conf.bucket).remove([q.stored]); } catch (e) { } }
+    /* file PDF belum dikirim ke mana pun, jadi tidak ada yang perlu dibatalkan */
   }
   async function serverEdit(d, patch) {
     const upd = { judul: patch.title, tanggal: patch.date || null, nomor: patch.no || null, keterangan_tanggal: patch.ahad || null };
-    const { error } = await SB.c.from('brosur').update(upd).eq('id', d.id);
-    if (error) throw error;
+    await SB.c.updateBrosur(d.id, upd);
     await sbLog({ doc_id: d.id, nama_file: d.file, aksi: 'ubah', status: 'berhasil' });
     await syncServer(); sbLoadAdminInfo();
   }
   async function serverDelete(d) {
-    const { error } = await SB.c.from('brosur').delete().eq('id', d.id);
-    if (error) throw error;
-    if (d.storagePath) { try { await SB.c.storage.from(SB.conf.bucket).remove([d.storagePath]); } catch (e) { } }
+    await SB.c.deleteBrosur(d.id);
     await sbLog({ doc_id: d.id, nama_file: d.file, aksi: 'hapus', status: 'berhasil' });
     removeDoc(d.id); if (LS.db) LS.srvDel(d.id).catch(() => { });
     sbLoadAdminInfo();
@@ -1544,24 +1543,20 @@ body { font-size: 16px; }
     }
     renderQueue();
   }
-  async function testConnect(url, key) {
-    url = String(url || '').trim().replace(/\/+$/, ''); key = String(key || '').trim();
-    if (!/^https:\/\/[a-z0-9-]+\.supabase\.(co|in)$/i.test(url)) return 'Alamat Project URL tidak sesuai. Contohnya: https://abcdxyz.supabase.co';
-    const kp = keyProblem(key); if (kp) return kp;
+  async function testConnect(text) {
+    const cfg = parseFbConfig(text); const pr = fbConfigProblem(cfg); if (pr) return { err: pr };
     try {
-      const lib = await sbLib(); const c = lib.createClient(url, key, { auth: { persistSession: false } });
-      const { error } = await c.from('brosur').select('id', { count: 'exact', head: true });
-      if (error) return sbErrText(error);
-      const { error: e2 } = await c.storage.from('brosur-pdf').list('', { limit: 1 });
-      if (e2 && /not found/i.test(e2.message || '')) return sbErrText({ message: 'Bucket not found' });
-      return null;
-    } catch (e) { return sbErrText(e); }
+      const lib = await sbLib(); const c = lib.create(cfg);
+      await c.listMeta();
+      return { cfg: { apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId, storageBucket: cfg.storageBucket, messagingSenderId: cfg.messagingSenderId, appId: cfg.appId } };
+    } catch (e) { return { err: sbErrText(e) }; }
   }
-  function configJs(url, key) {
-    return '// Pustaka Referensi MTA — sambungan ke server online (Supabase)\n' +
-      '// Kunci di bawah adalah kunci PUBLIK (anon/publishable), memang aman dipasang di website.\n' +
-      '// JANGAN pernah mengisi kunci service_role / secret di file ini.\n' +
-      'window.PRM_CONFIG = {\n  supabaseUrl: ' + JSON.stringify(url) + ',\n  supabaseKey: ' + JSON.stringify(key) + ',\n  bucket: "brosur-pdf"\n};\n';
+  function configJs(cfg) {
+    const leg = (window.PRM_CONFIG || {}).legacySupabase;
+    return '// Pustaka Referensi MTA — sambungan ke server online (Firebase)\n' +
+      '// Nilai di bawah adalah konfigurasi PUBLIK web app Firebase, memang aman dipasang di website.\n' +
+      '// Keamanan data diatur oleh aturan Firestore (folder firebase/), bukan oleh kerahasiaan apiKey.\n' +
+      'window.PRM_CONFIG = {\n  firebase: ' + JSON.stringify(cfg, null, 2).replace(/\n/g, '\n  ') + (leg ? ',\n  legacySupabase: ' + JSON.stringify(leg) : '') + '\n};\n';
   }
   function fmtBytes(n) { n = +n || 0; if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB'; if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB'; if (n >= 1024) return Math.round(n / 1024) + ' KB'; return n + ' B'; }
   function meter(label, used, max) {
@@ -1574,32 +1569,36 @@ body { font-size: 16px; }
     if (!CAP.local) { el.innerHTML = ''; return; }
     if (!SB.conf) {
       el.innerHTML = `<div class="qitem"><div class="qh"><b>Server online belum tersambung</b><span class="spill wait">Mode browser</span></div>
-        <div style="font-size:13.5px;color:var(--muted)">Saat ini brosur PDF tambahan hanya tersimpan di browser perangkat ini. Sambungkan ke Supabase agar sekali unggah langsung tersedia di semua HP dan komputer.</div>
-        <div class="fgrid"><label class="wide">Project URL<input id="cfgUrl" placeholder="https://xxxxxxxx.supabase.co" autocomplete="off"></label><label class="wide">Kunci publik (anon public / publishable)<input id="cfgKey" placeholder="eyJhbGciOi… atau sb_publishable_…" autocomplete="off"></label></div>
+        <div style="font-size:13.5px;color:var(--muted)">Saat ini brosur PDF tambahan hanya tersimpan di browser perangkat ini. Sambungkan ke Firebase agar teks brosur baru langsung bisa dicari di semua HP dan komputer. Tempel <b>firebaseConfig</b> dari Firebase Console (Project settings → Your apps → Web app).</div>
+        <div class="fgrid"><label class="wide">firebaseConfig<textarea id="cfgJson" rows="7" spellcheck="false" placeholder='{ "apiKey": "…", "authDomain": "…", "projectId": "…", "appId": "…" }' style="width:100%;font-family:monospace;font-size:12.5px"></textarea></label></div>
         <div id="cfgMsg"></div>
         <div class="actions" style="border:0;padding:0;margin:0"><button class="btn primary" data-act="cfgtest">Uji & sambungkan</button></div></div>`;
       return;
     }
     let h = '';
     const st = SB.state === 'online' ? `<span class="spill ok">Tersambung</span>` : SB.state === 'connecting' ? `<span class="spill run">Menghubungkan…</span>` : `<span class="spill err">Tidak terhubung</span>`;
-    h += `<div class="qitem"><div class="qh"><b>Server online</b>${st}<span>${esc(SB.conf.url.replace(/^https:\/\//, ''))}</span></div>`;
-    if (SB.state === 'offline') h += `<div class="qmsg warn">Server tidak bisa dihubungi (${esc(sbErrText(SB.err))}). Brosur online memakai salinan terakhir di perangkat ini. Jika lama tidak dibuka, proyek Supabase gratis bisa berhenti sementara; aktifkan lagi lewat dashboard Supabase.</div>`;
-    if (SB.preview) h += `<div class="qmsg warn">Sambungan ini baru berlaku di browser ini. Agar semua perangkat tersambung, unduh <b>config.js</b> dan taruh di folder utama repository (timpa yang lama), lalu Commit dan Push. <button class="btn" data-act="cfgdl">Unduh config.js</button> <button class="btn ghost" data-act="cfgclear">Putuskan</button></div>`;
+    h += `<div class="qitem"><div class="qh"><b>Server online</b>${st}<span>Firebase · ${esc(SB.conf.fb.projectId)}</span></div>`;
+    if (SB.state === 'offline') h += `<div class="qmsg warn">Server tidak bisa dihubungi (${esc(sbErrText(SB.err))}). Brosur online memakai salinan terakhir di perangkat ini.</div>`;
+    if (SB.preview) h += `<div class="qmsg warn">Sambungan ini baru berlaku di browser ini. Agar semua perangkat tersambung, unduh <b>config.js</b> dan taruh di folder utama repository (timpa yang lama), lalu Commit dan Push. <button class="btn" data-act="cfgdl">Unduh config.js</button> <button class="btn ghost" data-act="cfgclear">Putuskan sambungan ini</button></div>`;
     if (!SB.user) {
-      h += `<div style="font-size:13.5px;color:var(--muted)">Semua orang bisa mencari dan membaca. Masuk sebagai admin untuk mengunggah, mengubah, atau menghapus brosur.</div>
+      h += `<div style="font-size:13.5px;color:var(--muted)">Semua orang bisa mencari dan membaca. Masuk sebagai admin untuk menambah, mengubah, atau menghapus data brosur.</div>
         <div class="fgrid"><label>Email admin<input id="lgEmail" type="email" autocomplete="username"></label><label>Password<input id="lgPass" type="password" autocomplete="current-password"></label></div><div id="lgMsg"></div>
         <div class="actions" style="border:0;padding:0;margin:0"><button class="btn primary" data-act="login">Masuk</button></div>`;
     } else {
       h += `<div class="qh" style="font-size:13px"><span>Masuk sebagai <b>${esc(SB.user.email || '')}</b> ${SB.admin ? '· admin' : ''}</span><button class="btn ghost" data-act="logout">Keluar</button></div>`;
-      if (!SB.admin) h += `<div class="qmsg warn">Akun ini bukan admin, jadi tidak bisa mengubah data. Tambahkan akun ini ke daftar admin di Supabase.</div>`;
+      if (!SB.admin) h += `<div class="qmsg warn">Akun ini bukan admin, jadi tidak bisa mengubah data. Tambahkan dokumen akun ini di koleksi <b>admins</b> pada Firestore.</div>`;
     }
     h += `</div>`;
     if (SB.admin) {
       const remote = pdfDocs().filter(d => d.remote);
       const s = SB.stats;
       h += `<div class="qitem"><div class="qh"><b>Penyimpanan & indeks</b><button class="btn ghost" data-act="sync">Sinkronkan sekarang</button></div>
-        ${s ? meter('File PDF', s.pdf_bytes, FREE.pdf) + meter('Database', s.db_bytes, FREE.db) : '<div class="crumb">Memuat statistik…</div>'}
-        <div style="font-size:13px;color:var(--muted)">Indeks pencarian: <b>${remote.length}</b> brosur online${s ? ' dari ' + s.docs + ' di server' : ''} · ${pdfDocs().filter(d => d.official).length} bawaan website · sinkron terakhir ${SB.lastSync ? new Date(SB.lastSync).toLocaleTimeString('id-ID') : '—'}. Paket gratis Supabase: 1 GB file, 500 MB database, 5 GB transfer per bulan. Tidak ada biaya otomatis.</div></div>`;
+        ${s ? meter('Ukuran file PDF (disimpan di GitHub)', s.pdf_bytes, FREE.pdf) + meter('Database (perkiraan teks)', s.db_bytes, FREE.db) : '<div class="crumb">Memuat statistik…</div>'}
+        <div style="font-size:13px;color:var(--muted)">Indeks pencarian: <b>${remote.length}</b> brosur online${s ? ' · ' + s.pages + ' halaman teks' : ''} · ${pdfDocs().filter(d => d.official).length} bawaan website · sinkron terakhir ${SB.lastSync ? new Date(SB.lastSync).toLocaleTimeString('id-ID') : '—'}. Paket gratis Firebase (Spark): database 1 GiB, 50.000 baca dan 20.000 tulis per hari. File PDF disimpan di GitHub, tanpa biaya.</div></div>`;
+      if ((window.PRM_CONFIG || {}).legacySupabase) h += `<div class="qitem"><div class="qh"><b>Migrasi dari Supabase (sekali jalan)</b></div>
+        <div style="font-size:13px;color:var(--muted)">Menyalin data dan teks semua brosur dari Supabase lama ke Firebase. Supabase hanya dibaca, tidak diubah atau dihapus. Aman diulang. File PDF-nya dipindahkan terpisah ke GitHub.</div>
+        <div id="migLog" style="font-size:12.5px;font-family:var(--f-ui);margin:6px 0"></div>
+        <div><button class="btn primary" data-act="migsup">Salin data dari Supabase ke Firebase</button></div></div>`;
       if (SB.localOnly.length) h += `<div class="qitem"><div class="qh"><b>${SB.localOnly.length} brosur hanya tersimpan di browser ini</b></div><div style="font-size:13px;color:var(--muted)">${SB.localOnly.map(r => esc(r.title || r.file)).join(', ')}</div><div><button class="btn primary" data-act="migrate">Unggah ke server</button></div></div>`;
       if (SB.logs) h += `<details class="pv"><summary>Riwayat upload (${SB.logs.length} terakhir)</summary><div style="font-family:var(--f-ui);font-size:12.5px">${SB.logs.length ? SB.logs.map(l => `<p style="margin:4px 0"><b>${esc(new Date(l.dibuat).toLocaleString('id-ID'))}</b> · ${esc(l.aksi)} · <span style="color:${l.status === 'berhasil' ? 'var(--ok)' : 'var(--danger)'}">${esc(l.status)}</span> · ${esc(l.nama_file || l.doc_id || '')}${l.oleh ? ' · ' + esc(l.oleh) : ''}${l.pesan ? '<br><span style="color:var(--muted)">' + esc(l.pesan) + '</span>' : ''}</p>`).join('') : 'Belum ada riwayat.'}</div></details>`;
     }
@@ -1783,7 +1782,7 @@ body { font-size: 16px; }
     </div>`;
     let h = '';
     if (CAP.local && SB.conf) {
-      if (SB.state === 'offline') h += `<div class="note warn">Server brosur online tidak bisa dihubungi. Arsip CHM dan brosur bawaan tetap bisa dicari; brosur online memakai salinan terakhir di perangkat ini. Jika website lama tidak dibuka, proyek Supabase gratis bisa berhenti sementara dan perlu diaktifkan lagi dari dashboard Supabase.</div>`;
+      if (SB.state === 'offline') h += `<div class="note warn">Server brosur online tidak bisa dihubungi. Arsip CHM dan brosur bawaan tetap bisa dicari; brosur online memakai salinan terakhir di perangkat ini. Periksa koneksi internet lalu muat ulang halaman.</div>`;
       else if (SB.preview) h += `<div class="note">Server online tersambung khusus di browser ini (uji coba). Masukkan <b>config.js</b> ke repository agar semua perangkat tersambung.</div>`;
     } else if (CAP.local) {
       const nLocal = pdfDocs().filter(d => !d.official).length;
@@ -2335,7 +2334,7 @@ body { font-size: 16px; }
     const [cls, label] = QLABEL[q.state] || ['wait', q.state];
     const head = `<div class="qh"><b>${esc(q.meta && q.meta.title ? q.meta.title : q.file.name)}</b><span class="spill ${cls}">${label}</span><span>${esc(q.file.name)}${q.pages ? ' · ' + q.pages + ' halaman' : ''}</span></div>`;
     if (q.state === 'reading' || q.state === 'uploading' || q.state === 'indexing') return `<div class="qitem">${head}</div>`;
-    if (q.state === 'done') return `<div class="qitem">${head}<div class="qmsg ok">Tersimpan di server. Sudah bisa dicari dan dibuka dari semua HP dan komputer.</div><div><button class="btn ghost" data-act="qdrop" data-k="${q.k}">Tutup</button></div></div>`;
+    if (q.state === 'done') return `<div class="qitem">${head}<div class="qmsg ok">Teks brosur tersimpan di server dan sudah bisa dicari dari semua HP dan komputer.</div><div class="qmsg warn"><b>Satu langkah lagi:</b> agar tombol “PDF asli” bisa dibuka, masukkan file PDF-nya ke GitHub di folder <b>${esc((q.needsFile || '').replace(/[^/]+$/, ''))}</b> dengan nama <b>${esc((q.needsFile || '').split('/').pop())}</b> (GitHub → Add file → Upload files → Commit). Situs memperbarui diri sekitar 1–2 menit kemudian. <button class="btn" data-act="qdlgh" data-k="${q.k}">Unduh PDF dengan nama yang benar</button></div><div><button class="btn ghost" data-act="qdrop" data-k="${q.k}">Tutup</button></div></div>`;
     if (q.state === 'bad' || q.state === 'dup') return `<div class="qitem">${head}<div class="qmsg ${q.state === 'bad' ? 'err' : 'warn'}">${esc(q.msg)}</div><div><button class="btn" data-act="qdrop" data-k="${q.k}">Tutup</button></div></div>`;
     if (q.state === 'error') return `<div class="qitem">${head}<div class="qmsg err">${esc(q.msg)}</div><div class="actions" style="border:0;padding:0;margin:0"><button class="btn primary" data-act="qretry" data-k="${q.k}">Coba lagi</button><button class="btn ghost" data-act="qdrop" data-k="${q.k}">Batal</button></div></div>`;
     const m = q.meta;
@@ -2344,7 +2343,7 @@ body { font-size: 16px; }
       ${!m.date ? '<div class="qmsg warn">Tanggal Ahad tidak terbaca otomatis. Isi tanggalnya.</div>' : ''}
       <div class="fgrid"><label class="wide">Judul brosur<input data-f="title" value="${esc(m.title || '')}"></label><label>Tanggal Ahad<input type="date" data-f="date" value="${esc(m.date || '')}"></label><label>No. Brosur<input data-f="no" value="${esc(m.no || '')}" placeholder="2278/2318/IA"></label><label class="wide">Keterangan tanggal (Masehi / Hijriah)<input data-f="ahad" value="${esc(m.ahad || '')}"></label></div>
       <details class="pv"><summary>Pratinjau teks hasil ekstraksi</summary><div>${q.blocks.slice(0, 14).map(b => `<p${b[0] === 'a' ? ' class="ar" dir="rtl"' : ''}><small style="color:var(--faint)">hal. ${b[2]}</small> ${esc(trunc(b[1], 300))}</p>`).join('')}</div></details>
-      <div class="actions" style="border:0;padding:0;margin:0">${q.state === 'conflict' ? `<button class="btn primary" data-act="qforce" data-k="${q.k}">Simpan sebagai dokumen terpisah</button>` : `<button class="btn primary" data-act="qup" data-k="${q.k}"${SB.admin ? '' : ' disabled'}>Unggah ke server</button>`}<button class="btn ghost" data-act="qdrop" data-k="${q.k}">Batal</button></div></div>`;
+      <div class="actions" style="border:0;padding:0;margin:0">${q.state === 'conflict' ? `<button class="btn primary" data-act="qforce" data-k="${q.k}">Simpan sebagai dokumen terpisah</button>` : `<button class="btn primary" data-act="qup" data-k="${q.k}"${SB.admin ? '' : ' disabled'}>Simpan ke server</button>`}<button class="btn ghost" data-act="qdrop" data-k="${q.k}">Batal</button></div></div>`;
   }
   function renderQueue() {
     const el = $('#queue');
@@ -2435,7 +2434,7 @@ body { font-size: 16px; }
       const tag = CAP.local ? (d.official ? '<span class="pill pdf">Bawaan website</span> ' : d.remote ? '<span class="pill q">Online</span> ' : '<span class="pill" style="color:var(--warn);background:var(--warn-soft)">Baru di browser ini</span> ') : '';
       return `<div class="prow"><div><div class="t">${tag}${esc(d.title)}</div><div class="m">${esc(dateLabel(d))}${d.no ? ' · No. ' + esc(d.no) : ''} · ${esc(d.file)} · ${d.pages} hal.</div></div>
         <button class="btn ghost" data-act="open" data-id="${esc(d.id)}" data-bi="0">Baca</button>${CAP.local && !d.official && !d.remote ? `<button class="btn ghost" data-act="dlpdf" data-id="${esc(d.id)}">Unduh PDF</button>` : ''}${canEdit ? `<button class="btn ghost" data-act="edit" data-id="${esc(d.id)}">Ubah data</button><button class="btn ghost" data-act="del" data-id="${esc(d.id)}" style="color:var(--danger)">Hapus</button>` : ''}
-        ${d._del ? `<div class="confirm">Hapus “${esc(trunc(d.title, 40))}” dari ${d.remote ? 'server beserta file PDF-nya (hilang di semua perangkat)' : CAP.local ? 'browser ini' : 'pustaka beserta file PDF-nya'}? Tidak bisa dibatalkan.<button class="btn danger" data-act="delyes" data-id="${esc(d.id)}">Ya, hapus</button><button class="btn ghost" data-act="delno" data-id="${esc(d.id)}">Batal</button></div>` : ''}</div>`;
+        ${d._del ? `<div class="confirm">Hapus “${esc(trunc(d.title, 40))}” dari ${d.remote ? 'server (data dan teksnya hilang di semua perangkat; file PDF di GitHub tidak ikut terhapus)' : CAP.local ? 'browser ini' : 'pustaka beserta file PDF-nya'}? Tidak bisa dibatalkan.<button class="btn danger" data-act="delyes" data-id="${esc(d.id)}">Ya, hapus</button><button class="btn ghost" data-act="delno" data-id="${esc(d.id)}">Batal</button></div>` : ''}</div>`;
     };
     let h = list.length ? list.map(row).join('') : '<div class="note">Belum ada brosur PDF.</div>';
     if (CAP.local && !SB.conf) {
@@ -2678,7 +2677,7 @@ body { font-size: 16px; }
     if (!M) return 'Indeks makna lokal: belum dimuat (dimuat otomatis saat pencarian pertama).';
     const all = Object.keys(M.d); const tot = VS.bytesFor(all); const done = st.docShards.length;
     return `Indeks makna lokal: <b>${done}/${all.length} bagian termuat</b> (± ${(tot / 1048576).toFixed(1)} MB)${SEM.prog ? ` · <b>memuat ${SEM.prog.k}/${SEM.prog.n}…</b>` : ''} · mode <b>${esc((HY.MODES.find(x => x[0] === hyMode()) || [])[1] || hyMode())}</b>.` +
-      ` <details class="hylegend"><summary>Rincian</summary><div>Model ${esc(M.model)} · versi ${esc(M.ver)} · ${fmtN(M.nWords)} kata · ${fmtN(M.nDocs)} potongan teks · integritas: ${esc(st.integrity)}. Kemiripan makna dihitung dari pemakaian kata di database ini sendiri — bukan bukti kebenaran dalil. Brosur online (Supabase) & paragraf Arab murni dicari secara kata persis.</div></details>`;
+      ` <details class="hylegend"><summary>Rincian</summary><div>Model ${esc(M.model)} · versi ${esc(M.ver)} · ${fmtN(M.nWords)} kata · ${fmtN(M.nDocs)} potongan teks · integritas: ${esc(st.integrity)}. Kemiripan makna dihitung dari pemakaian kata di database ini sendiri — bukan bukti kebenaran dalil. Brosur online (Firebase) & paragraf Arab murni dicari secara kata persis.</div></details>`;
   }
   function renderSemStat() { const el = $('#semStat'); if (el) el.innerHTML = semStatusHTML(); }
   let semRT = 0;
@@ -3263,19 +3262,30 @@ body { font-size: 16px; }
         break;
       }
       case 'cfgtest': {
-        const url = $('#cfgUrl').value, key = $('#cfgKey').value; const msg = $('#cfgMsg');
+        const txt = ($('#cfgJson') || {}).value; const msg = $('#cfgMsg');
         el.disabled = true; msg.innerHTML = '<div class="crumb">Menguji sambungan…</div>';
-        testConnect(url, key).then(err => {
+        testConnect(txt).then(r => {
           el.disabled = false;
-          if (err) { msg.innerHTML = '<div class="qmsg err">' + esc(err) + '</div>'; return; }
-          try { localStorage.setItem('prm-supabase', JSON.stringify({ url: url.trim().replace(/\/+$/, ''), key: key.trim() })); } catch (x) { }
+          if (r.err) { msg.innerHTML = '<div class="qmsg err">' + esc(r.err) + '</div>'; return; }
+          try { localStorage.setItem('prm-firebase', JSON.stringify(r.cfg)); } catch (x) { }
           msg.innerHTML = '<div class="qmsg ok">Berhasil tersambung. Halaman dimuat ulang…</div>';
           setTimeout(() => location.reload(), 800);
         });
         break;
       }
-      case 'cfgdl': if (SB.conf) { downloadBlob(new Blob([configJs(SB.conf.url, SB.conf.key)], { type: 'text/javascript' }), 'config.js'); toast('config.js diunduh'); } break;
-      case 'cfgclear': try { localStorage.removeItem('prm-supabase'); } catch (x) { } location.reload(); break;
+      case 'cfgdl': if (SB.conf) { downloadBlob(new Blob([configJs(SB.conf.fb)], { type: 'text/javascript' }), 'config.js'); toast('config.js diunduh'); } break;
+      case 'qdlgh': { const q = QUEUE.find(x => x.k === el.dataset.k); if (q && q.file && q.needsFile) { downloadBlob(q.file, q.needsFile.split('/').pop()); toast('PDF diunduh dengan nama yang benar'); } break; }
+      case 'migsup': {
+        const box = $('#migLog'); const log = t => { if (box) box.innerHTML += '<div>' + esc(t) + '</div>'; };
+        if (!SB.admin) { toast('Masuk sebagai admin dulu'); break; }
+        el.disabled = true; if (box) box.innerHTML = '';
+        loadScript('data/lib/migrasi-supabase.js').then(() => window.PRM_MIG.run(SB.c, window.PRM_CONFIG.legacySupabase, log)).then(async r => {
+          log(r.ok ? 'HASIL: COCOK. Sumber ' + r.src.docs + ' brosur / ' + r.src.pages + ' halaman → Firestore ' + r.res.docs + ' brosur / ' + r.res.pages + ' halaman, total PDF ' + r.res.pdf_bytes + ' byte, indeks ' + r.res.meta + ' entri.' : 'HASIL: TIDAK COCOK. Sumber ' + JSON.stringify(r.src) + ' ≠ Firestore ' + JSON.stringify(r.res));
+          await syncServer(); sbLoadAdminInfo();
+        }).catch(e => log('GAGAL: ' + sbErrText(e))).finally(() => { el.disabled = false; });
+        break;
+      }
+      case 'cfgclear': try { localStorage.removeItem('prm-firebase'); } catch (x) { } location.reload(); break;
       case 'dlpdf': if (d && d.blob) downloadBlob(d.blob, d.file); break;
       case 'close': closeDrawers(); break;
       case 'pick': if (e.target.closest('button,a')) return; $$('#reader .blk.target').forEach(x => x.classList.remove('target')); el.classList.add('target'); break;
