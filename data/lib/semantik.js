@@ -91,7 +91,15 @@
   V.status = () => ({ state: ST.state, err: ST.err, files: ST.files, integrity: ST.integrity, docShards: Array.from(store.d.keys()).filter(k => store.d.get(k).vA), ver: V.meta && V.meta.ver, model: V.meta && V.meta.model });
 
   /* ---------- kamus vektor kata ---------- */
-  async function wordShard(h) {
+  // Satu pecahan hanya disiapkan SEKALI: pencarian yang berjalan bersamaan menunggu janji yang sama.
+  // (Dulu dua pencarian bersamaan sama-sama masuk, yang pertama menghapus o.v/o.sc lalu yang kedua memanggil atob(undefined).)
+  const prepW = new Map();
+  function wordShard(h) {
+    const key = String(h); let pr = prepW.get(key);
+    if (!pr) { pr = wordShardSekali(h); prepW.set(key, pr); pr.catch(() => { if (prepW.get(key) === pr) prepW.delete(key); }); }
+    return pr;
+  }
+  async function wordShardSekali(h) {
     const key = String(h);
     let o = store.k.get(key);
     if (!o) { await need('k/' + key + '.js'); o = store.k.get(key); if (!o) throw new Error('pecahan kata ' + key + ' kosong'); }
@@ -175,7 +183,13 @@
   };
 
   /* ---------- pecahan vektor dokumen ---------- */
-  async function docShard(name) {
+  const prepD = new Map();
+  function docShard(name) {
+    let pr = prepD.get(name);
+    if (!pr) { pr = docShardSekali(name); prepD.set(name, pr); pr.catch(() => { if (prepD.get(name) === pr) prepD.delete(name); }); }
+    return pr;
+  }
+  async function docShardSekali(name) {
     let o = store.d.get(name);
     if (!o) { await need('d/' + name + '.js'); o = store.d.get(name); if (!o) throw new Error('pecahan ' + name + ' kosong'); }
     if (!o.vA) {
