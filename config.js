@@ -1,11 +1,11 @@
-// Pustaka Referensi MTA — sambungan ke server online (Firebase, paket gratis Spark)
-// Isi "firebase" dengan konfigurasi web app dari Firebase Console (Project settings → Your apps).
-// Nilai ini PUBLIK dan memang aman dipasang di website; keamanan diatur oleh aturan Firestore (folder firebase/).
-// "legacySupabase" hanya dipakai alat migrasi sekali jalan (membaca saja). Hapus setelah migrasi selesai dan terverifikasi.
 window.PRM_CONFIG = {
-  firebase: {},
-  legacySupabase: {
-    url: "https://htxjbmtzarzrosymbtww.supabase.co",
-    key: "sb_publishable_G5ixfyGqL21AxkngnZWPGQ_KUDyBoqn"
-  }
+  firebase: {
+    apiKey: "AIzaSyCCG_KSuIpeCod6TrYFGqc5jnitinxcHxg",
+    authDomain: "pustaka-referensi-mta.firebaseapp.com",
+    projectId: "pustaka-referensi-mta",
+    storageBucket: "pustaka-referensi-mta.firebasestorage.app",
+    messagingSenderId: "489155532325",
+    appId: "1:489155532325:web:f1d273180f3d6ce14ed1cc"
+  },
+  legacySupabase: { url: "https://htxjbmtzarzrosymbtww.supabase.co", key: "sb_publishable_G5ixfyGqL21AxkngnZWPGQ_KUDyBoqn" }
 };
